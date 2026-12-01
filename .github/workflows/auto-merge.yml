@@ -4,6 +4,9 @@ name: Auto-merge PR (Dependabot + Owner)
 on:
   check_suite:
     types: [completed]
+  workflow_run:
+    workflows: ["*"]
+    types: [completed]
 
 permissions:
   contents: write
@@ -19,9 +22,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
-      # Liste des auteurs autorisés à l'auto-merge
+      # Liste des auteurs autorisés
       ALLOWED_AUTHORS: "dependabot[bot],app/dependabot,timeobonnin-prog"
-      # Le token (le PAT est nécessaire pour merger les PR de Dependabot)
+      # Le PAT est nécessaire pour contourner les restrictions sur les fichiers de workflow
       GH_TOKEN: ${{ secrets.GH_PAT || secrets.GITHUB_TOKEN }}
     steps:
       - name: Vérifier le token
@@ -31,7 +34,7 @@ jobs:
             exit 1
           fi
 
-      - name: Scanner et merger les PR éligibles
+      - name: Scanner, approuver et merger les PR éligibles
         run: |
           REPO="$GITHUB_REPOSITORY"
           IFS=',' read -ra AUTHORS <<< "$ALLOWED_AUTHORS"
@@ -75,7 +78,8 @@ jobs:
               continue
             fi
 
-            # 3) Vérifier que TOUS les checks sont verts (succès)
+            # 3) Vérifier que TOUS les checks sont verts
+            # (Cela respecte vos règles "Require status checks to pass")
             CHECKS=$(gh api "repos/$REPO/commits/$SHA/check-runs" -q '.check_runs[] | "\(.status) \(.conclusion)"' 2>/dev/null || true)
             PENDING=$(echo "$CHECKS" | grep -cE "in_progress|queued" || true)
             FAILED=$(echo "$CHECKS" | grep -cE "completed (failure|cancelled|timed_out|action_required)" || true)
@@ -94,13 +98,32 @@ jobs:
               continue
             fi
             
-            echo "✅ Tous les checks sont verts ($SUCCESS success). Merge en cours..."
+            echo "✅ Tous les checks sont verts ($SUCCESS success)."
 
-            # 4) MERGE automatique (Squash)
-            if gh pr merge "$NUM" --repo "$REPO" --squash --delete-branch \
-               --body "🤖 Auto-merged: tous les checks sont au vert et l'auteur est autorisé."; then
-              echo "✅ PR #$NUM mergée avec succès !"
+            # 4) Logique de fusion selon l'auteur
+            if [[ "$AUTHOR" == "timeobonnin-prog" ]]; then
+              # POUR VOUS : Fusion administrateur (contourne l'approbation, mais respecte les checks verts)
+              echo "🚀 Fusion administrateur (bypass approbation) pour l'owner..."
+              if gh pr merge "$NUM" --repo "$REPO" --squash --delete-branch --admin \
+                 --body "🤖 Auto-merged par l'owner : checks verts."; then
+                echo "✅ PR #$NUM mergée avec succès !"
+              else
+                echo "❌ Échec du merge admin. (Vérifie que ton GH_PAT a les droits d'admin)."
+              fi
             else
-              echo "❌ Échec du merge. (Vérifie que le secret GH_PAT est bien configuré pour les PR Dependabot)"
+              # POUR DEPENDABOT : Approbation puis fusion classique
+              echo "👍 Approbation de la PR Dependabot..."
+              gh pr review "$NUM" --repo "$REPO" --approve || echo "⚠️ Déjà approuvée ou impossible."
+              
+              # Petit délai pour laisser le temps à GitHub d'enregistrer l'approbation
+              sleep 3 
+              
+              echo "🚀 Tentative de fusion pour Dependabot..."
+              if gh pr merge "$NUM" --repo "$REPO" --squash --delete-branch \
+                 --body "🤖 Auto-merged: checks verts et approuvé."; then
+                echo "✅ PR #$NUM mergée avec succès !"
+              else
+                echo "❌ Échec du merge Dependabot."
+              fi
             fi
           done
