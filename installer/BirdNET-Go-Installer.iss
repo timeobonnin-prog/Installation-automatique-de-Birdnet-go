@@ -1,17 +1,19 @@
 ; ---------------------------------------------------------------
 ;  BirdNET-Go — Installateur Windows (Inno Setup 6) — USER SCOPE
 ;  16 langues + LANGUAGE.txt + /PORT= + /REPAIR + migration admin
+;  v1.1.0 : compression allégée + emplacement SignPath prêt
 ; ---------------------------------------------------------------
 
 #define MyAppName "BirdNET-Go Control"
 #define MyAppExeName "BirdNET-Go-Control.exe"
 #define MyAppPublisher "timeobonnin-prog"
 #define MyAppURL "https://github.com/timeobonnin-prog/Installation-automatique-de-Birdnet-go"
+#define MyAppVersion "1.1.0"
 
 [Setup]
 AppId=BirdNETGoControl
 AppName={#MyAppName}
-AppVersion=1.0.0
+AppVersion={#MyAppVersion}
 AppPublisher={#MyAppPublisher}
 AppPublisherURL={#MyAppURL}
 AppSupportURL={#MyAppURL}
@@ -31,14 +33,29 @@ OutputDir=Output
 OutputBaseFilename=BirdNET-Go-Windows
 
 ; Icônes et compression
+; NOTE antivirus : le .exe du contrôleur est désormais publié SANS compression
+; Single-File (voir workflow : EnableCompressionInSingleFile=false).
+; C'est cette modification qui réduit les faux positifs (BitDefender, etc.),
+; pas la compression Inno elle-même.
 SetupIconFile=..\assets\icon.ico
-Compression=lzma2/ultra64
+Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 
-VersionInfoVersion=1.0.0.0
+; =============================================================
+; Signature de code — SignPath.io (gratuit pour projets open source)
+; Décommenter les 2 lignes ci-dessous UNE FOIS le certificat obtenu :
+;
+; SignTool=signpath $q
+; SignedUninstaller=yes
+;
+; Puis dans le workflow, configurer l'action SignPath avant ISCC.exe.
+; Voir : https://signpath.io/ (section « Free for OSS »)
+; =============================================================
+
+VersionInfoVersion=1.1.0.0
 VersionInfoCompany={#MyAppPublisher}
 VersionInfoProductName={#MyAppName}
 VersionInfoDescription=Installateur {#MyAppName}
@@ -184,7 +201,6 @@ Source: "..\scripts\start_birdnet.bat"; DestDir: "{app}"; Flags: ignoreversion s
 Source: "..\docs\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-; CORRECTION CRITIQUE : On utilise {app}\icon.ico, pas le chemin relatif du dépôt
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\icon.ico"
 Name: "{group}\{cm:UninstallProgram,{#MyAppName}}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\icon.ico"; Tasks: desktopicon
