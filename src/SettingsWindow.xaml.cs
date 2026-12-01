@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;           // ← AJOUT : nécessaire pour .ToList()
 using System.Net.Http;
 using System.Windows;
 using System.Windows.Controls;
@@ -250,7 +251,7 @@ namespace BirdNETGoControl
         private static string UpdateYamlPathInText(string yaml, string dottedPath, string rawValue)
         {
             var parts = dottedPath.Split('.');
-            var lines = yaml.Replace("\r\n", "\n").Split('\n').ToList();
+            var lines = yaml.Replace("\r\n", "\n").Split('\n').ToList();   // ← nécessite using System.Linq;
 
             int currentIdx = -1;
             int currentIndent = -1;
@@ -368,7 +369,6 @@ namespace BirdNETGoControl
             TxtLblLanguage.Text = Loc.T("LblLanguage");
             TxtLangCount.Text = Loc.Codes.Length + " · BirdNET-Go";
 
-            // AJOUT
             TxtGrpMic.Text = Loc.T("MicTitle");
             TxtLblMic.Text = Loc.T("MicLabel");
             TxtGrpLoc.Text = Loc.T("LocTitle");
@@ -468,7 +468,7 @@ namespace BirdNETGoControl
             s.ShowBalloonNotifications = ChkBalloon.IsChecked == true;
             s.PurgeLogsOlderThanDays = ReadTag(CmbPurge, 30);
 
-            // AJOUT : mémoriser le micro
+            // Mémoriser le micro
             if (CmbMicrophones.SelectedItem is ComboItem mic)
             {
                 s.SelectedMicDevice = mic.Value;
