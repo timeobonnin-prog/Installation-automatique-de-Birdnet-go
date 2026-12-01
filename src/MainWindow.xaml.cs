@@ -132,10 +132,14 @@ namespace BirdNETGoControl
 
             UpdateUI();
 
-            // ⬇️ AJOUT : micros + VU-mètre
+            // ⬇️ AJOUT : micros + VU-mètre (avec micro mémorisé)
             LoadMicrophones();
-            if (!IsServerRunning() && CmbMicrophones.SelectedItem is ComboItem mic0 && mic0.Value >= 0)
-                StartVuMeter(mic0.Value);
+            if (CmbMicrophones.SelectedItem is ComboItem mic0 && mic0.Value >= 0)
+            {
+                ApplyMicrophoneToConfig(mic0.Value, mic0.Display);
+                if (!IsServerRunning())
+                    StartVuMeter(mic0.Value);
+            }
         }
 
         private void CleanupTempUpdates()
@@ -440,7 +444,7 @@ namespace BirdNETGoControl
 
         private void StartServer()
         {
-            // ⬇️ AJOUT : libérer le micro pour le moteur
+            // Libérer le micro pour le moteur
             StopVuMeter();
             if (TxtVuStatus != null) TxtVuStatus.Text = Loc.T("VuEngineRunning");
 
@@ -470,7 +474,7 @@ namespace BirdNETGoControl
             }
             catch (Exception ex) { App.Log($"Erreur arrêt : {ex.Message}"); }
 
-            // ⬇️ AJOUT : relancer le VU-mètre après arrêt
+            // Relancer le VU-mètre après arrêt
             if (CmbMicrophones.SelectedItem is ComboItem mic && mic.Value >= 0)
                 StartVuMeter(mic.Value);
         }
@@ -487,7 +491,7 @@ namespace BirdNETGoControl
         {
             var s = AppSettings.Current;
 
-            // ⬇️ AJOUT : gérer le VU-mètre selon la transition d'état
+            // Gérer le VU-mètre selon la transition d'état
             if (isRunning && !_wasRunningLastTick)
             {
                 StopVuMeter();
@@ -566,6 +570,11 @@ namespace BirdNETGoControl
                 _lastUpdateCheck = DateTime.MinValue;
                 _ = CheckUpdatesAsync();
                 UpdateUI();
+
+                // Recharger les micros après édition dans SettingsWindow
+                LoadMicrophones();
+                if (!IsServerRunning() && CmbMicrophones.SelectedItem is ComboItem mic)
+                    StartVuMeter(mic.Value);
             }
             else
             {
@@ -843,10 +852,21 @@ namespace BirdNETGoControl
                     CmbMicrophones.Items.Add(new ComboItem { Value = i, Display = caps.ProductName });
                 }
 
-                if (CmbMicrophones.Items.Count > 1)
-                    CmbMicrophones.SelectedIndex = 1;
-                else
-                    CmbMicrophones.SelectedIndex = 0;
+                // Utiliser le micro mémorisé dans AppSettings
+                var s = AppSettings.Current;
+                int wanted = s.SelectedMicDevice;
+                bool found = false;
+                foreach (var item in CmbMicrophones.Items)
+                {
+                    if (item is ComboItem ci && ci.Value == wanted && wanted >= 0)
+                    {
+                        CmbMicrophones.SelectedItem = ci;
+                        found = true;
+                        break;
+                    }
+                }
+                if (!found)
+                    CmbMicrophones.SelectedIndex = CmbMicrophones.Items.Count > 1 ? 1 : 0;
             }
             catch (Exception ex)
             {
@@ -862,6 +882,13 @@ namespace BirdNETGoControl
             if (item.Value < 0) { StopVuMeter(); return; }
 
             ApplyMicrophoneToConfig(item.Value, item.Display);
+
+            // Mémoriser le micro
+            var s = AppSettings.Current;
+            s.SelectedMicDevice = item.Value;
+            s.SelectedMicName = item.Display;
+            s.Save();
+
             if (!IsServerRunning())
                 StartVuMeter(item.Value);
         }
@@ -1003,6 +1030,13 @@ namespace BirdNETGoControl
                 yaml = UpdateYamlPathInText(yaml, "birdnet.longitude",
                     lon.ToString("0.######", System.Globalization.CultureInfo.InvariantCulture));
                 File.WriteAllText(cfgPath, yaml);
+
+                // Mémoriser dans AppSettings
+                var s = AppSettings.Current;
+                s.LastLocationQuery = query;
+                s.LastLatitude = lat;
+                s.LastLongitude = lon;
+                s.Save();
 
                 TxtLocStatus.Text = string.Format(Loc.T("LocSaved"), displayName, lat, lon);
             }
