@@ -17,6 +17,7 @@ using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using Microsoft.Win32;
+using NAudio.Wave;
 using WinForms = System.Windows.Forms;
 
 using WpfApplication = System.Windows.Application;
@@ -50,6 +51,19 @@ namespace BirdNETGoControl
         private DateTime _cachedReleaseAt = DateTime.MinValue;
 
         private List<Detection> _dets = new();
+
+        // ----- VU-mètre / microphone -----
+        private WaveInEvent? _vuWaveIn;
+        private System.Timers.Timer? _vuTimer;
+        private volatile float _lastPeak;
+        private bool _wasRunningLastTick = false;
+
+        private sealed class ComboItem
+        {
+            public int Value { get; init; }
+            public string Display { get; init; } = "";
+            public override string ToString() => Display;
+        }
 
         private const string UpdateJsonUrl =
             "https://timeobonnin-prog.github.io/Installation-automatique-de-Birdnet-go/update.json";
@@ -95,7 +109,7 @@ namespace BirdNETGoControl
             _updateTimer.Start();
 
             PurgeOldLogs();
-            CleanupTempUpdates();   // ✅ Correctif 2 : nettoie les vieux installateurs
+            CleanupTempUpdates();
             ApplySettings();
             RefreshLocalVersions();
             ApplyLanguage();
@@ -111,15 +125,19 @@ namespace BirdNETGoControl
             var s = AppSettings.Current;
             if (s.AutoStartServer && !IsServerRunning() && File.Exists(_exePath))
             {
-                EnsurePort();   // ✅ Correctif 3 : détection processus fantômes
+                EnsurePort();
                 StartServer();
             }
             if (s.MinimizeToTrayOnLaunch) Hide();
 
             UpdateUI();
+
+            // ⬇️ AJOUT : micros + VU-mètre
+            LoadMicrophones();
+            if (!IsServerRunning() && CmbMicrophones.SelectedItem is ComboItem mic0 && mic0.Value >= 0)
+                StartVuMeter(mic0.Value);
         }
 
-        // ✅ Correctif 2 : nettoyage des anciens installateurs en cache
         private void CleanupTempUpdates()
         {
             try
@@ -128,7 +146,7 @@ namespace BirdNETGoControl
                 var oldFiles = Directory.GetFiles(tempDir, "BirdNET-Go-Update-*.exe");
                 foreach (var file in oldFiles)
                 {
-                    try { File.Delete(file); } catch { /* Ignorer si verrouillé */ }
+                    try { File.Delete(file); } catch { }
                 }
             }
             catch { }
@@ -239,7 +257,7 @@ namespace BirdNETGoControl
             try { File.WriteAllText(dlg.FileName, sb.ToString(), Encoding.UTF8); } catch { }
         }
 
-        // ---------------- #9 Raccourci global ----------------
+        // ---------------- Raccourci global ----------------
         protected override void OnSourceInitialized(EventArgs e)
         {
             base.OnSourceInitialized(e);
@@ -268,23 +286,20 @@ namespace BirdNETGoControl
             return IntPtr.Zero;
         }
 
-        // ---------------- #6 Port auto + Correctif 3 : détection processus fantômes ----------------
+        // ---------------- Port auto ----------------
         private void EnsurePort()
         {
             try
             {
                 var s = AppSettings.Current;
 
-                // 1. Vérifier si le processus est déjà en cours d'exécution
                 var processes = Process.GetProcessesByName("birdnet-go");
                 if (processes.Length > 0)
                 {
-                    // Le moteur tourne déjà, on synchronise juste l'UI
                     _shouldServerBeRunning = true;
                     return;
                 }
 
-                // 2. Si le processus n'est pas là, mais que le port est occupé, c'est un conflit externe
                 if (!PortHelper.IsFree(s.ServerPort))
                 {
                     int free = PortHelper.FindFree(s.ServerPort + 1);
@@ -301,7 +316,7 @@ namespace BirdNETGoControl
             catch { }
         }
 
-        // ---------------- #14 Position fenêtre ----------------
+        // ---------------- Position fenêtre ----------------
         private void RestoreWindowPosition()
         {
             var s = AppSettings.Current;
@@ -343,6 +358,16 @@ namespace BirdNETGoControl
             TxtSparkTitle.Text = Loc.T("SparkTitle");
             TxtTopTitle.Text = Loc.T("Top5Title");
             BtnExport.Content = Loc.T("ExportCsv");
+
+            // ⬇️ AJOUT
+            TxtMicTitle.Text = Loc.T("MicTitle");
+            TxtMicLabel.Text = Loc.T("MicLabel");
+            TxtLocTitle.Text = Loc.T("LocTitle");
+            TxtLocLabel.Text = Loc.T("LocLabel");
+            if (VuMeter.Value == 0 && TxtVuStatus.Text == "")
+                TxtVuStatus.Text = Loc.T("VuIdle");
+            if (CmbMicrophones.Items.Count > 0)
+                CmbMicrophones.Items[0] = new ComboItem { Value = -1, Display = Loc.T("MicDefault") };
 
             BuildTrayMenu();
         }
@@ -415,6 +440,10 @@ namespace BirdNETGoControl
 
         private void StartServer()
         {
+            // ⬇️ AJOUT : libérer le micro pour le moteur
+            StopVuMeter();
+            if (TxtVuStatus != null) TxtVuStatus.Text = Loc.T("VuEngineRunning");
+
             try
             {
                 Process.Start(new ProcessStartInfo
@@ -440,9 +469,12 @@ namespace BirdNETGoControl
                 App.Log("Serveur arrêté.");
             }
             catch (Exception ex) { App.Log($"Erreur arrêt : {ex.Message}"); }
+
+            // ⬇️ AJOUT : relancer le VU-mètre après arrêt
+            if (CmbMicrophones.SelectedItem is ComboItem mic && mic.Value >= 0)
+                StartVuMeter(mic.Value);
         }
 
-        // Le scan de processus tourne HORS thread UI => plus de freeze au drag
         private async Task TickAsync()
         {
             bool isRunning = await Task.Run(() => Process.GetProcessesByName("birdnet-go").Length > 0);
@@ -454,6 +486,19 @@ namespace BirdNETGoControl
         private void ApplyStatus(bool isRunning)
         {
             var s = AppSettings.Current;
+
+            // ⬇️ AJOUT : gérer le VU-mètre selon la transition d'état
+            if (isRunning && !_wasRunningLastTick)
+            {
+                StopVuMeter();
+                if (TxtVuStatus != null) TxtVuStatus.Text = Loc.T("VuEngineRunning");
+            }
+            else if (!isRunning && _wasRunningLastTick)
+            {
+                if (CmbMicrophones.SelectedItem is ComboItem mic && mic.Value >= 0)
+                    StartVuMeter(mic.Value);
+            }
+            _wasRunningLastTick = isRunning;
 
             if (!isRunning && _shouldServerBeRunning)
             {
@@ -565,7 +610,7 @@ namespace BirdNETGoControl
             catch { }
         }
 
-        // ---------------- Mises à jour (canal statique, sans quota API) ----------------
+        // ---------------- Mises à jour ----------------
         private async Task<UpdateInfo?> FetchUpdateInfoAsync()
         {
             if (!AppSettings.Current.AllowNightlyUpdates)
@@ -696,7 +741,7 @@ namespace BirdNETGoControl
                 if (AppSettings.Current.VerifyUpdateHash && !string.IsNullOrEmpty(info.sha256))
                 {
                     string expected = info.sha256.ToLowerInvariant();
-                    string actual = await Task.Run(() => Sha256OfFile(installer));   // fond => pas de freeze
+                    string actual = await Task.Run(() => Sha256OfFile(installer));
                     if (expected != actual)
                     {
                         try { File.Delete(installer); } catch { }
@@ -778,6 +823,275 @@ namespace BirdNETGoControl
             _tray.Visible = false;
             _tray.Dispose();
             WpfApplication.Current.Shutdown();
+        }
+
+        // ============================================================
+        //  AJOUTS : microphone, VU-mètre, localisation
+        // ============================================================
+
+        private void LoadMicrophones()
+        {
+            try
+            {
+                CmbMicrophones.Items.Clear();
+                CmbMicrophones.Items.Add(new ComboItem { Value = -1, Display = Loc.T("MicDefault") });
+
+                int n = WaveIn.DeviceCount;
+                for (int i = 0; i < n; i++)
+                {
+                    var caps = WaveIn.GetCapabilities(i);
+                    CmbMicrophones.Items.Add(new ComboItem { Value = i, Display = caps.ProductName });
+                }
+
+                if (CmbMicrophones.Items.Count > 1)
+                    CmbMicrophones.SelectedIndex = 1;
+                else
+                    CmbMicrophones.SelectedIndex = 0;
+            }
+            catch (Exception ex)
+            {
+                App.Log($"Erreur énumération micros : {ex.Message}");
+            }
+        }
+
+        private void OnReloadMics(object sender, RoutedEventArgs e) => LoadMicrophones();
+
+        private void OnMicChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (CmbMicrophones.SelectedItem is not ComboItem item) return;
+            if (item.Value < 0) { StopVuMeter(); return; }
+
+            ApplyMicrophoneToConfig(item.Value, item.Display);
+            if (!IsServerRunning())
+                StartVuMeter(item.Value);
+        }
+
+        private void ApplyMicrophoneToConfig(int deviceNumber, string name)
+        {
+            try
+            {
+                string? cfgPath = FindConfigYaml();
+                if (cfgPath == null)
+                {
+                    TxtMicHint.Text = Loc.T("MicNoConfig");
+                    return;
+                }
+
+                string yaml = File.ReadAllText(cfgPath);
+                yaml = UpdateYamlPathInText(yaml, "realtime.audio.source", "\"default\"");
+                yaml = UpdateYamlPathInText(yaml, "realtime.audio.soundcard", "\"" + name.Replace("\"", "\\\"") + "\"");
+                File.WriteAllText(cfgPath, yaml);
+
+                TxtMicHint.Text = string.Format(Loc.T("MicApplied"), name);
+            }
+            catch (Exception ex)
+            {
+                App.Log($"Erreur config micro : {ex.Message}");
+                TxtMicHint.Text = ex.Message;
+            }
+        }
+
+        private void StartVuMeter(int deviceNumber)
+        {
+            StopVuMeter();
+            try
+            {
+                _vuWaveIn = new WaveInEvent
+                {
+                    DeviceNumber = deviceNumber,
+                    WaveFormat = new WaveFormat(16000, 1),
+                    BufferMilliseconds = 100
+                };
+                _vuWaveIn.DataAvailable += OnVuData;
+                _vuWaveIn.StartRecording();
+
+                _vuTimer = new System.Timers.Timer(80);
+                _vuTimer.Elapsed += (_, _) =>
+                {
+                    Dispatcher.Invoke(() =>
+                    {
+                        VuMeter.Value = Math.Min(100, _lastPeak * 140);
+                    });
+                };
+                _vuTimer.Start();
+                TxtVuStatus.Text = Loc.T("VuActive");
+            }
+            catch (Exception ex)
+            {
+                App.Log($"Erreur VU-mètre : {ex.Message}");
+                if (TxtVuStatus != null) TxtVuStatus.Text = Loc.T("VuError");
+            }
+        }
+
+        private void OnVuData(object? sender, WaveInEventArgs e)
+        {
+            float peak = 0;
+            for (int i = 0; i + 1 < e.BytesRecorded; i += 2)
+            {
+                short s = BitConverter.ToInt16(e.Buffer, i);
+                float v = Math.Abs(s / 32768f);
+                if (v > peak) peak = v;
+            }
+            _lastPeak = peak;
+        }
+
+        private void StopVuMeter()
+        {
+            try
+            {
+                _vuTimer?.Stop();
+                _vuTimer?.Dispose();
+                _vuTimer = null;
+
+                if (_vuWaveIn != null)
+                {
+                    _vuWaveIn.DataAvailable -= OnVuData;
+                    _vuWaveIn.StopRecording();
+                    _vuWaveIn.Dispose();
+                    _vuWaveIn = null;
+                }
+
+                _lastPeak = 0;
+                if (VuMeter != null) VuMeter.Value = 0;
+            }
+            catch { }
+        }
+
+        private async void BtnLocate_Click(object sender, RoutedEventArgs e)
+        {
+            string query = TxtLocation.Text?.Trim() ?? "";
+            if (string.IsNullOrWhiteSpace(query)) return;
+
+            BtnLocate.IsEnabled = false;
+            TxtLocStatus.Text = Loc.T("LocSearching");
+
+            try
+            {
+                using var http = new HttpClient();
+                http.DefaultRequestHeaders.UserAgent.ParseAdd(
+                    "BirdNET-Go-Control/1.0 (https://github.com/timeobonnin-prog/Installation-automatique-de-Birdnet-go)");
+
+                string url = $"https://nominatim.openstreetmap.org/search?q={Uri.EscapeDataString(query)}&format=json&limit=1";
+                string json = await http.GetStringAsync(url);
+
+                using var doc = System.Text.Json.JsonDocument.Parse(json);
+                var arr = doc.RootElement;
+                if (arr.GetArrayLength() == 0)
+                {
+                    TxtLocStatus.Text = Loc.T("LocNotFound");
+                    return;
+                }
+
+                var first = arr[0];
+                double lat = double.Parse(first.GetProperty("lat").GetString() ?? "0",
+                    System.Globalization.CultureInfo.InvariantCulture);
+                double lon = double.Parse(first.GetProperty("lon").GetString() ?? "0",
+                    System.Globalization.CultureInfo.InvariantCulture);
+                string displayName = first.TryGetProperty("display_name", out var dn)
+                    ? (dn.GetString() ?? query) : query;
+
+                string? cfgPath = FindConfigYaml();
+                if (cfgPath == null)
+                {
+                    TxtLocStatus.Text = Loc.T("LocNoConfig");
+                    return;
+                }
+
+                string yaml = File.ReadAllText(cfgPath);
+                yaml = UpdateYamlPathInText(yaml, "birdnet.latitude",
+                    lat.ToString("0.######", System.Globalization.CultureInfo.InvariantCulture));
+                yaml = UpdateYamlPathInText(yaml, "birdnet.longitude",
+                    lon.ToString("0.######", System.Globalization.CultureInfo.InvariantCulture));
+                File.WriteAllText(cfgPath, yaml);
+
+                TxtLocStatus.Text = string.Format(Loc.T("LocSaved"), displayName, lat, lon);
+            }
+            catch (Exception ex)
+            {
+                TxtLocStatus.Text = string.Format(Loc.T("LocError"), ex.Message);
+            }
+            finally
+            {
+                BtnLocate.IsEnabled = true;
+            }
+        }
+
+        private string? FindConfigYaml()
+        {
+            var candidates = new[]
+            {
+                Path.Combine(_installDir, "config.yaml"),
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "birdnet-go", "config.yaml")
+            };
+            foreach (var c in candidates)
+                if (File.Exists(c)) return c;
+            return null;
+        }
+
+        private static string UpdateYamlPathInText(string yaml, string dottedPath, string rawValue)
+        {
+            var parts = dottedPath.Split('.');
+            var lines = yaml.Replace("\r\n", "\n").Split('\n').ToList();
+
+            int currentIdx = -1;
+            int currentIndent = -1;
+
+            for (int p = 0; p < parts.Length; p++)
+            {
+                int searchStart = currentIdx < 0 ? 0 : currentIdx + 1;
+                int found = -1;
+                int foundIndent = -1;
+
+                for (int i = searchStart; i < lines.Count; i++)
+                {
+                    var line = lines[i];
+                    if (string.IsNullOrWhiteSpace(line)) continue;
+                    var trimmed = line.TrimStart();
+                    if (trimmed.StartsWith("#")) continue;
+                    int indent = line.Length - trimmed.Length;
+
+                    if (currentIndent >= 0 && indent <= currentIndent) break;
+                    if (trimmed.StartsWith(parts[p] + ":"))
+                    {
+                        found = i;
+                        foundIndent = indent;
+                        break;
+                    }
+                }
+
+                if (found < 0)
+                {
+                    int insertAt = currentIdx >= 0 ? currentIdx + 1 : lines.Count;
+                    int baseIndent = currentIndent < 0 ? 0 : currentIndent + 2;
+
+                    for (int pp = p; pp < parts.Length; pp++)
+                    {
+                        string indentStr = new string(' ', baseIndent + (pp - p) * 2);
+                        string suffix = pp == parts.Length - 1 ? ": " + rawValue : ":";
+                        lines.Insert(insertAt++, indentStr + parts[pp] + suffix);
+                    }
+                    return string.Join("\n", lines);
+                }
+
+                currentIdx = found;
+                currentIndent = foundIndent;
+
+                if (p == parts.Length - 1)
+                {
+                    var originalLine = lines[found];
+                    string comment = "";
+                    var colonIdx = originalLine.IndexOf(':');
+                    if (colonIdx >= 0)
+                    {
+                        var afterColon = originalLine.Substring(colonIdx + 1);
+                        var hashIdx = afterColon.IndexOf('#');
+                        if (hashIdx >= 0) comment = " " + afterColon.Substring(hashIdx);
+                    }
+                    lines[found] = new string(' ', foundIndent) + parts[p] + ": " + rawValue + comment;
+                }
+            }
+
+            return string.Join("\n", lines);
         }
     }
 
