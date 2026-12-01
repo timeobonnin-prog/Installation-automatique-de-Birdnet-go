@@ -35,6 +35,13 @@ namespace BirdNETGoControl
 
         public string EngineApiBase { get; set; } = "";
 
+        // ===== AJOUT : mémorisation micro + localisation =====
+        public int SelectedMicDevice { get; set; } = -1;
+        public string SelectedMicName { get; set; } = "";
+        public string LastLocationQuery { get; set; } = "";
+        public double? LastLatitude { get; set; } = null;
+        public double? LastLongitude { get; set; } = null;
+
         private static AppSettings _current;
         public static AppSettings Current => _current ??= Load();
 
