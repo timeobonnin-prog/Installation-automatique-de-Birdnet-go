@@ -67,9 +67,6 @@
                             </StackPanel>
                         </Border>
 
-                        <!-- ============================= -->
-                        <!-- AJOUT : section microphone   -->
-                        <!-- ============================= -->
                         <Border Background="#313244" CornerRadius="8" Padding="16" Margin="0,0,0,14">
                             <StackPanel>
                                 <TextBlock x:Name="TxtMicTitle" Text="🎤 MICROPHONE" Foreground="#89B4FA" FontWeight="Bold" FontSize="12" Margin="0,0,0,10"/>
@@ -100,9 +97,6 @@
                             </StackPanel>
                         </Border>
 
-                        <!-- ============================= -->
-                        <!-- AJOUT : section localisation -->
-                        <!-- ============================= -->
                         <Border Background="#313244" CornerRadius="8" Padding="16" Margin="0,0,0,14">
                             <StackPanel>
                                 <TextBlock x:Name="TxtLocTitle" Text="📍 LOCALISATION" Foreground="#89B4FA" FontWeight="Bold" FontSize="12" Margin="0,0,0,10"/>
