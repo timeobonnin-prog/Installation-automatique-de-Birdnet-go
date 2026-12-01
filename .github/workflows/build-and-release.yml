@@ -27,6 +27,8 @@ on:
 
 permissions:
   contents: write
+  id-token: write
+  attestations: write
 
 concurrency:
   group: build-and-release
@@ -139,6 +141,7 @@ jobs:
             -r win-x64 `
             --self-contained true `
             -p:PublishSingleFile=true `
+            -p:EnableCompressionInSingleFile=false `
             -p:IncludeNativeLibrariesForSelfExtract=true `
             -p:DebugType=embedded `
             -o dist
@@ -151,6 +154,12 @@ jobs:
         run: |
           New-Item -ItemType Directory -Path "installer\Output" -Force | Out-Null
           Compress-Archive -Path "dist\*" -DestinationPath "installer\Output\BirdNET-Go-Windows-Portable.zip" -Force
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v1
+        with:
+          subject-path: |
+            installer/Output/BirdNET-Go-Windows.exe
+            installer/Output/BirdNET-Go-Windows-Portable.zip
       - name: Upload Windows Artifact
         uses: actions/upload-artifact@v7
         with:
@@ -223,6 +232,7 @@ jobs:
             -r win-x64 `
             --self-contained true `
             -p:PublishSingleFile=true `
+            -p:EnableCompressionInSingleFile=false `
             -p:IncludeNativeLibrariesForSelfExtract=true `
             -p:DebugType=embedded `
             -o dist
@@ -235,6 +245,12 @@ jobs:
         run: |
           New-Item -ItemType Directory -Path "installer\Output" -Force | Out-Null
           Compress-Archive -Path "dist\*" -DestinationPath "installer\Output\BirdNET-Go-Windows-Portable.zip" -Force
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v1
+        with:
+          subject-path: |
+            installer/Output/BirdNET-Go-Windows.exe
+            installer/Output/BirdNET-Go-Windows-Portable.zip
       - name: Upload Windows Artifact
         uses: actions/upload-artifact@v7
         with:
