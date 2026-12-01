@@ -17,7 +17,6 @@ using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using Microsoft.Win32;
-using NAudio.Wave;
 using WinForms = System.Windows.Forms;
 
 using WpfApplication = System.Windows.Application;
@@ -42,7 +41,7 @@ namespace BirdNETGoControl
         private int _crashCount = 0;
         private bool _wasRunning = false;
         private bool _shouldServerBeRunning = false;
-        private bool _serverEverStartedOk = false;    // ← NOUVEAU : garde-fou
+        private bool _serverEverStartedOk = false;
         private DateTime _serverStartedAt = DateTime.MinValue;
         private DateTime _lastCrashTime = DateTime.MinValue;
         private DateTime _lastUpdateCheck = DateTime.MinValue;
@@ -53,18 +52,6 @@ namespace BirdNETGoControl
         private DateTime _cachedReleaseAt = DateTime.MinValue;
 
         private List<Detection> _dets = new();
-
-        // VU-mètre
-        private WaveInEvent? _vuWaveIn;
-        private System.Timers.Timer? _vuTimer;
-        private volatile float _lastPeak;
-
-        private sealed class ComboItem
-        {
-            public int Value { get; init; }
-            public string Display { get; init; } = "";
-            public override string ToString() => Display;
-        }
 
         private const string UpdateJsonUrl =
             "https://timeobonnin-prog.github.io/Installation-automatique-de-Birdnet-go/update.json";
@@ -132,8 +119,6 @@ namespace BirdNETGoControl
             if (s.MinimizeToTrayOnLaunch) Hide();
 
             UpdateUI();
-
-            // ⬇️ AFFICHAGE SEULEMENT du micro mémorisé (pas d'écriture dans config.yaml)
             RefreshMicStatusLabel();
         }
 
@@ -155,10 +140,9 @@ namespace BirdNETGoControl
         {
             if (TxtMicStatus == null) return;
             var s = AppSettings.Current;
-            if (!string.IsNullOrEmpty(s.SelectedMicName))
-                TxtMicStatus.Text = $"🎤 {s.SelectedMicName}";
-            else
-                TxtMicStatus.Text = Loc.T("MicDefault");
+            TxtMicStatus.Text = !string.IsNullOrEmpty(s.SelectedMicName)
+                ? $"🎤 {s.SelectedMicName}"
+                : "🎤 " + Loc.T("MicDefault");
         }
 
         // ---------------- Navigation ----------------
@@ -432,15 +416,12 @@ namespace BirdNETGoControl
             Tip(Loc.T("RestoreDone"), WinForms.ToolTipIcon.Info);
         }
 
-        // ---------------- SERVEUR (avec garde-fous anti-boucle) ----------------
+        // ---------------- SERVEUR ----------------
         private bool IsServerRunning() => Process.GetProcessesByName("birdnet-go").Length > 0;
 
         private async void StartServer()
         {
-            // ⬇️ Libérer le micro avant de lancer le serveur
-            StopVuMeter();
-
-            // ⬇️ Attendre 500ms pour que Windows libère le périphérique audio
+            // Attendre 500ms pour que Windows libère tout périphérique audio éventuel
             await Task.Delay(500);
 
             try
@@ -490,23 +471,19 @@ namespace BirdNETGoControl
 
             if (isRunning)
             {
-                // Le serveur tourne : reset les compteurs
                 _crashCount = 0;
                 _wasRunning = true;
                 _serverEverStartedOk = true;
             }
             else
             {
-                // Le serveur n'est pas lancé
                 if (_wasRunning && _shouldServerBeRunning)
                 {
-                    // ⬇️ Détection du crash
                     var uptime = (DateTime.Now - _serverStartedAt).TotalSeconds;
 
-                    // ⬇️ GARDE-FOU : si le serveur a tourné < 5 secondes, c'est un crash immédiat
                     if (uptime < 5.0)
                     {
-                        _crashCount += 3; // pénalité forte
+                        _crashCount += 3;
                         App.Log($"💥 Crash immédiat détecté (uptime: {uptime:F1}s). Le serveur ne peut pas démarrer.");
                     }
                     else
@@ -525,7 +502,6 @@ namespace BirdNETGoControl
                     }
                 }
 
-                // Redémarrage si autorisé
                 if (s.AutoRestartOnCrash && _shouldServerBeRunning && _crashCount >= 1 && _crashCount <= s.MaxRestartAttempts &&
                     (DateTime.Now - _lastCrashTime).TotalSeconds >= s.RestartDelaySeconds)
                 {
@@ -536,7 +512,6 @@ namespace BirdNETGoControl
                 if (!_shouldServerBeRunning) _wasRunning = false;
             }
 
-            // Mise à jour UI
             if (isRunning)
             {
                 TxtStatus.Text = Loc.T("StatusOnline");
@@ -834,38 +809,6 @@ namespace BirdNETGoControl
             _tray.Visible = false;
             _tray.Dispose();
             WpfApplication.Current.Shutdown();
-        }
-
-        // ---------------- VU-mètre (utilisé seulement par SettingsWindow maintenant) ----------------
-        private void StopVuMeter()
-        {
-            try
-            {
-                _vuTimer?.Stop();
-                _vuTimer?.Dispose();
-                _vuTimer = null;
-                if (_vuWaveIn != null)
-                {
-                    _vuWaveIn.DataAvailable -= OnVuData;
-                    _vuWaveIn.StopRecording();
-                    _vuWaveIn.Dispose();
-                    _vuWaveIn = null;
-                }
-                _lastPeak = 0;
-            }
-            catch { }
-        }
-
-        private void OnVuData(object? sender, WaveInEventArgs e)
-        {
-            float peak = 0;
-            for (int i = 0; i + 1 < e.BytesRecorded; i += 2)
-            {
-                short s = BitConverter.ToInt16(e.Buffer, i);
-                float v = Math.Abs(s / 32768f);
-                if (v > peak) peak = v;
-            }
-            _lastPeak = peak;
         }
     }
 
