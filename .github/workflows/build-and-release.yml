@@ -302,17 +302,12 @@ jobs:
           strip dist/ffprobe
           rm -rf ffmpeg-master-latest-linux64-gpl*
 
-      - name: Download Static FFmpeg (Mac)
+      - name: Setup FFmpeg (Mac)
         if: matrix.os == 'macos-latest'
-        run: |
-          # Téléchargement des binaires statiques et optimisés
-          curl -L -o ffmpeg.zip https://evermeet.cx/ffmpeg/getrelease/zip
-          curl -L -o ffprobe.zip https://evermeet.cx/ffmpeg/getrelease/ffprobe/zip
-          unzip -q ffmpeg.zip
-          unzip -q ffprobe.zip
-          cp ffmpeg dist/
-          cp ffprobe dist/
-          rm ffmpeg.zip ffprobe.zip
+        uses: FedericoCarboni/setup-ffmpeg@v3
+        with:
+          # 'static' garantit des binaires autonomes, sans dépendances externes
+          linking-type: static
 
       - name: Cache Go (nfpm)
         if: matrix.os == 'ubuntu-24.04'
@@ -345,7 +340,9 @@ jobs:
           VERSION="${{ needs.check-version.outputs.stable_tag }}"
           mkdir -p payload/usr/local/bin
           cp -r dist/* payload/usr/local/bin/
-          # Les binaires sont déjà inclus dans dist/, pas besoin de cp -L
+          # Copie des binaires FFmpeg installés par l'action
+          cp "$(which ffmpeg)" payload/usr/local/bin/
+          cp "$(which ffprobe)" payload/usr/local/bin/
           install_name_tool -change @rpath/libtensorflowlite_c.dylib @executable_path/libtensorflowlite_c.dylib payload/usr/local/bin/birdnet-go || true
           chmod +x payload/usr/local/bin/*
           pkgbuild --root payload --identifier com.github.timeobonnin.birdnetgo --version "$VERSION" --install-location / BirdNET-Go-macOS.pkg
@@ -401,17 +398,12 @@ jobs:
           strip dist/ffprobe
           rm -rf ffmpeg-master-latest-linux64-gpl*
 
-      - name: Download Static FFmpeg (Mac)
+      - name: Setup FFmpeg (Mac)
         if: matrix.os == 'macos-latest'
-        run: |
-          # Téléchargement des binaires statiques et optimisés
-          curl -L -o ffmpeg.zip https://evermeet.cx/ffmpeg/getrelease/zip
-          curl -L -o ffprobe.zip https://evermeet.cx/ffmpeg/getrelease/ffprobe/zip
-          unzip -q ffmpeg.zip
-          unzip -q ffprobe.zip
-          cp ffmpeg dist/
-          cp ffprobe dist/
-          rm ffmpeg.zip ffprobe.zip
+        uses: FedericoCarboni/setup-ffmpeg@v3
+        with:
+          # 'static' garantit des binaires autonomes, sans dépendances externes
+          linking-type: static
 
       - name: Cache Go (nfpm)
         if: matrix.os == 'ubuntu-24.04'
@@ -444,7 +436,9 @@ jobs:
           VERSION="${{ needs.check-version.outputs.nightly_tag }}"
           mkdir -p payload/usr/local/bin
           cp -r dist/* payload/usr/local/bin/
-          # Les binaires sont déjà inclus dans dist/, pas besoin de cp -L
+          # Copie des binaires FFmpeg installés par l'action
+          cp "$(which ffmpeg)" payload/usr/local/bin/
+          cp "$(which ffprobe)" payload/usr/local/bin/
           install_name_tool -change @rpath/libtensorflowlite_c.dylib @executable_path/libtensorflowlite_c.dylib payload/usr/local/bin/birdnet-go || true
           chmod +x payload/usr/local/bin/*
           pkgbuild --root payload --identifier com.github.timeobonnin.birdnetgo --version "$VERSION" --install-location / BirdNET-Go-macOS.pkg
