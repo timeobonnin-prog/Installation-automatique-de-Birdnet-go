@@ -297,22 +297,11 @@ jobs:
           tar -xf ffmpeg-master-latest-linux64-gpl.tar.xz
           cp ffmpeg-master-latest-linux64-gpl/bin/ffmpeg dist/
           cp ffmpeg-master-latest-linux64-gpl/bin/ffprobe dist/
-          # Retire les symboles de debug pour alléger les binaires
-          strip dist/ffmpeg
-          strip dist/ffprobe
           rm -rf ffmpeg-master-latest-linux64-gpl*
 
-      - name: Download Static FFmpeg (Mac)
+      - name: Install FFmpeg (Mac)
         if: matrix.os == 'macos-latest'
-        run: |
-          # Téléchargement des binaires statiques pour Apple Silicon (arm64)
-          curl -L -o ffmpeg.zip https://www.osxexperts.net/ffmpeg7arm.zip
-          curl -L -o ffprobe.zip https://www.osxexperts.net/ffprobe7arm.zip
-          unzip -q ffmpeg.zip
-          unzip -q ffprobe.zip
-          cp ffmpeg dist/
-          cp ffprobe dist/
-          rm ffmpeg.zip ffprobe.zip
+        run: brew install ffmpeg
 
       - name: Cache Go (nfpm)
         if: matrix.os == 'ubuntu-24.04'
@@ -345,6 +334,8 @@ jobs:
           VERSION="${{ needs.check-version.outputs.stable_tag }}"
           mkdir -p payload/usr/local/bin
           cp -r dist/* payload/usr/local/bin/
+          cp -L "$(which ffmpeg)" payload/usr/local/bin/ || true
+          cp -L "$(which ffprobe)" payload/usr/local/bin/ || true
           install_name_tool -change @rpath/libtensorflowlite_c.dylib @executable_path/libtensorflowlite_c.dylib payload/usr/local/bin/birdnet-go || true
           chmod +x payload/usr/local/bin/*
           pkgbuild --root payload --identifier com.github.timeobonnin.birdnetgo --version "$VERSION" --install-location / BirdNET-Go-macOS.pkg
@@ -395,22 +386,11 @@ jobs:
           tar -xf ffmpeg-master-latest-linux64-gpl.tar.xz
           cp ffmpeg-master-latest-linux64-gpl/bin/ffmpeg dist/
           cp ffmpeg-master-latest-linux64-gpl/bin/ffprobe dist/
-          # Retire les symboles de debug pour alléger les binaires
-          strip dist/ffmpeg
-          strip dist/ffprobe
           rm -rf ffmpeg-master-latest-linux64-gpl*
 
-      - name: Download Static FFmpeg (Mac)
+      - name: Install FFmpeg (Mac)
         if: matrix.os == 'macos-latest'
-        run: |
-          # Téléchargement des binaires statiques pour Apple Silicon (arm64)
-          curl -L -o ffmpeg.zip https://www.osxexperts.net/ffmpeg7arm.zip
-          curl -L -o ffprobe.zip https://www.osxexperts.net/ffprobe7arm.zip
-          unzip -q ffmpeg.zip
-          unzip -q ffprobe.zip
-          cp ffmpeg dist/
-          cp ffprobe dist/
-          rm ffmpeg.zip ffprobe.zip
+        run: brew install ffmpeg
 
       - name: Cache Go (nfpm)
         if: matrix.os == 'ubuntu-24.04'
@@ -443,6 +423,8 @@ jobs:
           VERSION="${{ needs.check-version.outputs.nightly_tag }}"
           mkdir -p payload/usr/local/bin
           cp -r dist/* payload/usr/local/bin/
+          cp -L "$(which ffmpeg)" payload/usr/local/bin/ || true
+          cp -L "$(which ffprobe)" payload/usr/local/bin/ || true
           install_name_tool -change @rpath/libtensorflowlite_c.dylib @executable_path/libtensorflowlite_c.dylib payload/usr/local/bin/birdnet-go || true
           chmod +x payload/usr/local/bin/*
           pkgbuild --root payload --identifier com.github.timeobonnin.birdnetgo --version "$VERSION" --install-location / BirdNET-Go-macOS.pkg
