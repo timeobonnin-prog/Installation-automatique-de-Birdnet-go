@@ -7,9 +7,22 @@
     <UseWindowsForms>true</UseWindowsForms>
     <ImplicitUsings>disable</ImplicitUsings>
     <ApplicationIcon>..\assets\icon.ico</ApplicationIcon>
+
+    <!-- ========================================== -->
+    <!-- MÉTADONNÉES POUR RÉDUIRE LES FAUX POSITIFS -->
+    <!-- ========================================== -->
     <AssemblyName>BirdNET-Go-Control</AssemblyName>
     <RootNamespace>BirdNETGoControl</RootNamespace>
+    <Product>BirdNET-Go Control</Product>
+    <Company>timeobonnin-prog</Company>
+    <Description>Panneau de contrôle pour BirdNET-Go</Description>
+    <Copyright>Copyright © 2026 timeobonnin-prog</Copyright>
+    <Version>1.1.0</Version>
+    
+    <!-- Incorporation du manifeste de sécurité -->
+    <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
+
   <ItemGroup>
     <PackageReference Include="NAudio" Version="2.2.1" />
   </ItemGroup>
