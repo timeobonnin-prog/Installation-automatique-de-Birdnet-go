@@ -155,7 +155,7 @@ jobs:
           New-Item -ItemType Directory -Path "installer\Output" -Force | Out-Null
           Compress-Archive -Path "dist\*" -DestinationPath "installer\Output\BirdNET-Go-Windows-Portable.zip" -Force
       - name: Attest build provenance
-        uses: actions/attest-build-provenance@v1
+        uses: actions/attest-build-provenance@v4
         with:
           subject-path: |
             installer/Output/BirdNET-Go-Windows.exe
@@ -246,7 +246,7 @@ jobs:
           New-Item -ItemType Directory -Path "installer\Output" -Force | Out-Null
           Compress-Archive -Path "dist\*" -DestinationPath "installer\Output\BirdNET-Go-Windows-Portable.zip" -Force
       - name: Attest build provenance
-        uses: actions/attest-build-provenance@v1
+        uses: actions/attest-build-provenance@v4
         with:
           subject-path: |
             installer/Output/BirdNET-Go-Windows.exe
