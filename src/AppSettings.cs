@@ -5,21 +5,6 @@ using System.Text.Json.Serialization;
 
 namespace BirdNETGoControl
 {
-    // Convertisseur sécurisé pour empêcher NaN et Infinity de casser le JSON
-    public class SafeDoubleConverter : JsonConverter<double>
-    {
-        public override double Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
-            => reader.GetDouble();
-
-        public override void Write(Utf8JsonWriter writer, double value, JsonSerializerOptions options)
-        {
-            if (double.IsNaN(value) || double.IsInfinity(value))
-                writer.WriteNumberValue(0.0);
-            else
-                writer.WriteNumberValue(value);
-        }
-    }
-
     public class AppSettings
     {
         public string Language { get; set; } = "auto";
@@ -43,19 +28,15 @@ namespace BirdNETGoControl
         public int HotkeyModifiers { get; set; } = 3;
         public int HotkeyVk { get; set; } = 0x42;
         public string EngineApiBase { get; set; } = "";
-        
-        // Micro + Localisation
+
+        // ===== Mémorisation micro + localisation =====
         public int SelectedMicDevice { get; set; } = -1;
         public string SelectedMicName { get; set; } = "";
         public string LastLocationQuery { get; set; } = "";
-        
-        [JsonConverter(typeof(SafeDoubleConverter))]
         public double? LastLatitude { get; set; } = null;
-        
-        [JsonConverter(typeof(SafeDoubleConverter))]
         public double? LastLongitude { get; set; } = null;
 
-        private static AppSettings _current;
+        private static AppSettings? _current;
         public static AppSettings Current => _current ??= Load();
         public static AppSettings Reload() { _current = Load(); return _current; }
 
@@ -63,47 +44,28 @@ namespace BirdNETGoControl
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
             "BirdNETGoControl", "settings.json");
 
-        private static readonly JsonSerializerOptions SafeOptions = new()
-        {
-            WriteIndented = true,
-            NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals | JsonNumberHandling.ReadAsString
-        };
-
         public static AppSettings Load()
         {
             AppSettings inst;
             try
             {
-                if (!File.Exists(SettingsPath))
-                    return CreateDefault();
+                var options = new JsonSerializerOptions
+                {
+                    WriteIndented = true,
+                    NumberHandling = JsonNumberHandling.AllowReadingFromString
+                };
 
-                var json = File.ReadAllText(SettingsPath);
-                inst = JsonSerializer.Deserialize<AppSettings>(json, SafeOptions) ?? CreateDefault();
-
-                // Nettoyage post-lecture
-                if (inst.LastLatitude.HasValue && !IsValidCoordinate(inst.LastLatitude.Value))
-                    inst.LastLatitude = null;
-                if (inst.LastLongitude.HasValue && !IsValidCoordinate(inst.LastLongitude.Value))
-                    inst.LastLongitude = null;
+                inst = File.Exists(SettingsPath)
+                    ? JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(SettingsPath), options) ?? new AppSettings()
+                    : new AppSettings();
             }
-            catch (Exception ex)
+            catch
             {
-                App.Log($"Erreur chargement réglages : {ex.Message}. Fichier recréé.");
-                inst = CreateDefault();
+                inst = new AppSettings();
             }
             inst.ApplyInstallPortOverride();
             return inst;
         }
-
-        private static AppSettings CreateDefault()
-        {
-            var s = new AppSettings();
-            s.Save();
-            return s;
-        }
-
-        private static bool IsValidCoordinate(double val)
-            => !double.IsNaN(val) && !double.IsInfinity(val) && Math.Abs(val) < 1e6;
 
         private void ApplyInstallPortOverride()
         {
@@ -126,17 +88,22 @@ namespace BirdNETGoControl
         {
             try
             {
-                if (LastLatitude.HasValue && !IsValidCoordinate(LastLatitude.Value)) LastLatitude = null;
-                if (LastLongitude.HasValue && !IsValidCoordinate(LastLongitude.Value)) LastLongitude = null;
-
                 var dir = Path.GetDirectoryName(SettingsPath);
-                if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
+                if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
+                    Directory.CreateDirectory(dir);
 
-                var tmpPath = SettingsPath + ".tmp";
-                File.WriteAllText(tmpPath, JsonSerializer.Serialize(this, SafeOptions));
-                File.Move(tmpPath, SettingsPath, overwrite: true);
+                var options = new JsonSerializerOptions
+                {
+                    WriteIndented = true,
+                    NumberHandling = JsonNumberHandling.AllowReadingFromString
+                };
+
+                File.WriteAllText(SettingsPath, JsonSerializer.Serialize(this, options));
             }
-            catch (Exception ex) { App.Log($"Erreur sauvegarde réglages : {ex.Message}"); }
+            catch (Exception ex)
+            {
+                App.Log($"Erreur sauvegarde réglages : {ex.Message}");
+            }
             ApplyStartupRegistration();
         }
 
@@ -147,17 +114,22 @@ namespace BirdNETGoControl
                 using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(
                     @"Software\Microsoft\Windows\CurrentVersion\Run", true);
                 if (key == null) return;
+
                 if (LaunchAtStartup)
                 {
                     string exe = Environment.ProcessPath ?? "";
-                    if (!string.IsNullOrEmpty(exe)) key.SetValue("BirdNETGoControl", $"\"{exe}\"");
+                    if (!string.IsNullOrEmpty(exe))
+                        key.SetValue("BirdNETGoControl", $"\"{exe}\"");
                 }
                 else
                 {
                     key.DeleteValue("BirdNETGoControl", false);
                 }
             }
-            catch (Exception ex) { App.Log($"Erreur registre démarrage : {ex.Message}"); }
+            catch (Exception ex)
+            {
+                App.Log($"Erreur registre démarrage : {ex.Message}");
+            }
         }
     }
 }
