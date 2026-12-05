@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
@@ -72,7 +73,6 @@ namespace BirdNETGoControl
                     CmbMicrophones.Items.Add(new ComboItem { Value = i, Display = caps.ProductName });
                 }
 
-                // Sélection mémorisée
                 var s = AppSettings.Current;
                 int wanted = s.SelectedMicDevice;
                 bool found = false;
@@ -106,7 +106,6 @@ namespace BirdNETGoControl
                 StopVuMeter();
                 return;
             }
-
             StartVuMeterPreview(item.Value);
         }
 
@@ -155,7 +154,6 @@ namespace BirdNETGoControl
                 float v = Math.Abs(s / 32768f);
                 if (v > peak) peak = v;
             }
-
             _lastPeak = peak;
         }
 
@@ -224,7 +222,6 @@ namespace BirdNETGoControl
                 yaml = UpdateYamlPathInText(yaml, "birdnet.longitude", lon.ToString("0.######", CultureInfo.InvariantCulture));
                 File.WriteAllText(cfgPath, yaml);
 
-                // Mémoriser
                 var s = AppSettings.Current;
                 s.LastLocationQuery = query;
                 s.LastLatitude = lat;
@@ -260,7 +257,7 @@ namespace BirdNETGoControl
 
         /// <summary>
         /// Met à jour une valeur dans un fichier YAML texte en respectant l'indentation
-        /// et en échappant correctement les caractères spéciaux pour éviter de corrompre le fichier.
+        /// et en échappant automatiquement les caractères spéciaux pour éviter toute corruption.
         /// </summary>
         private static string UpdateYamlPathInText(string yaml, string dottedPath, string rawValue)
         {
@@ -324,7 +321,6 @@ namespace BirdNETGoControl
                         if (hashIdx >= 0) comment = " " + afterColon.Substring(hashIdx);
                     }
 
-                    // CORRECTION : Échappement sécurisé de la valeur avant écriture
                     lines[found] = new string(' ', foundIndent) + parts[p] + ": " + EscapeYamlValue(rawValue) + comment;
                 }
             }
@@ -334,7 +330,7 @@ namespace BirdNETGoControl
 
         /// <summary>
         /// Échappe une valeur brute pour qu'elle soit valide en YAML.
-        /// Entoure de guillemets doubles si la valeur contient des caractères sensibles (: # ' " {} [] etc.).
+        /// Entoure de guillemets doubles si la valeur contient des caractères sensibles.
         /// </summary>
         private static string EscapeYamlValue(string value)
         {
@@ -352,14 +348,13 @@ namespace BirdNETGoControl
 
             if (needsQuotes)
             {
-                // On échappe les backslashes puis les guillemets doubles existants
                 return "\"" + value.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"";
             }
 
             return value;
         }
 
-        // ==================== RESTE (inchangé) ====================
+        // ==================== LANGUE & UI ====================
         private void FillLanguageCombo(string selected)
         {
             var tpl = (DataTemplate)FindResource("LangFull");
@@ -470,7 +465,6 @@ namespace BirdNETGoControl
                     cmb.SelectedItem = item;
                     return;
                 }
-
             cmb.SelectedIndex = 0;
         }
 
@@ -516,7 +510,6 @@ namespace BirdNETGoControl
             s.ShowBalloonNotifications = ChkBalloon.IsChecked == true;
             s.PurgeLogsOlderThanDays = ReadTag(CmbPurge, 30);
 
-            // Mémoriser le micro
             if (CmbMicrophones.SelectedItem is ComboItem mic)
             {
                 s.SelectedMicDevice = mic.Value;
