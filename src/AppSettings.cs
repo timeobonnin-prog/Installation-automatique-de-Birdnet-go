@@ -5,7 +5,7 @@ using System.Text.Json.Serialization;
 
 namespace BirdNETGoControl
 {
-    // Convertisseur personnalisé qui remplace NaN/Infinity par 0.0 lors de l'écriture
+    // Convertisseur sécurisé pour empêcher NaN et Infinity de casser le JSON
     public class SafeDoubleConverter : JsonConverter<double>
     {
         public override double Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
@@ -43,15 +43,15 @@ namespace BirdNETGoControl
         public int HotkeyModifiers { get; set; } = 3;
         public int HotkeyVk { get; set; } = 0x42;
         public string EngineApiBase { get; set; } = "";
-
-        // Micro + Localisation avec convertisseur sécurisé
+        
+        // Micro + Localisation
         public int SelectedMicDevice { get; set; } = -1;
         public string SelectedMicName { get; set; } = "";
         public string LastLocationQuery { get; set; } = "";
-
+        
         [JsonConverter(typeof(SafeDoubleConverter))]
         public double? LastLatitude { get; set; } = null;
-
+        
         [JsonConverter(typeof(SafeDoubleConverter))]
         public double? LastLongitude { get; set; } = null;
 
@@ -66,8 +66,7 @@ namespace BirdNETGoControl
         private static readonly JsonSerializerOptions SafeOptions = new()
         {
             WriteIndented = true,
-            NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals |
-                             JsonNumberHandling.ReadAsString
+            NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals | JsonNumberHandling.ReadAsString
         };
 
         public static AppSettings Load()
@@ -81,7 +80,7 @@ namespace BirdNETGoControl
                 var json = File.ReadAllText(SettingsPath);
                 inst = JsonSerializer.Deserialize<AppSettings>(json, SafeOptions) ?? CreateDefault();
 
-                // Nettoyer les valeurs NaN/Infinity après lecture
+                // Nettoyage post-lecture
                 if (inst.LastLatitude.HasValue && !IsValidCoordinate(inst.LastLatitude.Value))
                     inst.LastLatitude = null;
                 if (inst.LastLongitude.HasValue && !IsValidCoordinate(inst.LastLongitude.Value))
@@ -89,10 +88,9 @@ namespace BirdNETGoControl
             }
             catch (Exception ex)
             {
-                App.Log($"Erreur chargement réglages : {ex.Message}. Fichier corrompu recréé.");
+                App.Log($"Erreur chargement réglages : {ex.Message}. Fichier recréé.");
                 inst = CreateDefault();
             }
-
             inst.ApplyInstallPortOverride();
             return inst;
         }
@@ -100,7 +98,7 @@ namespace BirdNETGoControl
         private static AppSettings CreateDefault()
         {
             var s = new AppSettings();
-            s.Save(); // Écrire immédiatement un fichier propre
+            s.Save();
             return s;
         }
 
@@ -128,24 +126,17 @@ namespace BirdNETGoControl
         {
             try
             {
-                // Validation finale avant écriture
-                if (LastLatitude.HasValue && !IsValidCoordinate(LastLatitude.Value))
-                    LastLatitude = null;
-                if (LastLongitude.HasValue && !IsValidCoordinate(LastLongitude.Value))
-                    LastLongitude = null;
+                if (LastLatitude.HasValue && !IsValidCoordinate(LastLatitude.Value)) LastLatitude = null;
+                if (LastLongitude.HasValue && !IsValidCoordinate(LastLongitude.Value)) LastLongitude = null;
 
                 var dir = Path.GetDirectoryName(SettingsPath);
                 if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
 
-                // Écriture atomique : écrire dans un tmp puis renommer
                 var tmpPath = SettingsPath + ".tmp";
                 File.WriteAllText(tmpPath, JsonSerializer.Serialize(this, SafeOptions));
                 File.Move(tmpPath, SettingsPath, overwrite: true);
             }
-            catch (Exception ex)
-            {
-                App.Log($"Erreur sauvegarde réglages : {ex.Message}");
-            }
+            catch (Exception ex) { App.Log($"Erreur sauvegarde réglages : {ex.Message}"); }
             ApplyStartupRegistration();
         }
 
