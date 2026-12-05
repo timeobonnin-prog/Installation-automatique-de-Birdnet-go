@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
@@ -7,6 +6,7 @@ using System.Linq;
 using System.Net.Http;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using NAudio.Wave;
 
 namespace BirdNETGoControl
@@ -260,7 +260,7 @@ namespace BirdNETGoControl
 
         /// <summary>
         /// Met à jour une valeur dans un fichier YAML texte en respectant l'indentation
-        /// et en échappant correctement les caractères spéciaux.
+        /// et en échappant correctement les caractères spéciaux pour éviter de corrompre le fichier.
         /// </summary>
         private static string UpdateYamlPathInText(string yaml, string dottedPath, string rawValue)
         {
@@ -334,7 +334,7 @@ namespace BirdNETGoControl
 
         /// <summary>
         /// Échappe une valeur brute pour qu'elle soit valide en YAML.
-        /// Entoure de guillemets doubles si la valeur contient des caractères sensibles.
+        /// Entoure de guillemets doubles si la valeur contient des caractères sensibles (: # ' " {} [] etc.).
         /// </summary>
         private static string EscapeYamlValue(string value)
         {
@@ -352,6 +352,7 @@ namespace BirdNETGoControl
 
             if (needsQuotes)
             {
+                // On échappe les backslashes puis les guillemets doubles existants
                 return "\"" + value.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"";
             }
 
