@@ -13,8 +13,10 @@ description: |
   Automated installation for BirdNET-Go.
   BirdNET-Go is a self-hosted soundscape analyzer for wildlife detection.
 vendor: "timeobonnin-prog"
-homepage: "https://github.com/timeobonnin-prog/Installation-automatique-de-Birdnet-go"
+homepage: "https://github.com"
 license: "MIT"
+depends:
+  - ca-certificates
 contents:
   - src: ./dist/birdnet-go
     dst: /usr/local/bin/birdnet-go
