@@ -17,15 +17,11 @@ homepage: "https://github.com"
 license: "MIT"
 depends:
   - ca-certificates
+  - ffmpeg
 contents:
   - src: ./dist/birdnet-go
     dst: /usr/local/bin/birdnet-go
   - src: ./dist/libtensorflowlite_c.so
     dst: /usr/local/lib/libtensorflowlite_c.so
-  # On inclut FFmpeg et FFprobe
-  - src: ./dist/ffmpeg
-    dst: /usr/local/bin/ffmpeg
-  - src: ./dist/ffprobe
-    dst: /usr/local/bin/ffprobe
 scripts:
   postinstall: ./scripts/postinstall.sh
